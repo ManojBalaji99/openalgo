@@ -105,7 +105,7 @@ export function Navbar({ fluid = false }: NavbarProps = {}) {
                 onClick={() => setMobileOpen(false)}
               >
                 <img src="/logo.png" alt="OpenAlgo" className="h-8 w-8" />
-                <span className="font-semibold">OpenAlgo</span>
+                <span className="font-semibold">AlgoAasan</span>
               </Link>
 
               {/* Secondary nav items (not in bottom nav) */}

@@ -129,7 +129,7 @@ export default function Home() {
                 </SheetHeader>
                 <div className="flex items-center gap-2 mb-8">
                   <img src="/logo.png" alt="OpenAlgo" className="h-8 w-8" />
-                  <span className="text-xl font-semibold">OpenAlgo</span>
+                  <span className="text-xl font-semibold">AlgoAasan</span>
                 </div>
                 <div className="flex flex-col gap-2">
                   <Link
@@ -211,7 +211,7 @@ export default function Home() {
 
             <Link to="/" className="flex items-center gap-2">
               <img src="/logo.png" alt="OpenAlgo" className="h-8 w-8" />
-              <span className="text-xl font-bold hidden sm:inline">OpenAlgo</span>
+              <span className="text-xl font-bold hidden sm:inline">AlgoAasan</span>
             </Link>
           </div>
 
