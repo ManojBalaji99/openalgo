@@ -32,6 +32,7 @@ import type { ChartContext } from '@/lib/trading/chartContract'
 import { BACKTEST_SPEC } from '@/test/backtestFixtures'
 import { builtinBot } from '@/test/botFixtures'
 import { claudeSnapshot, listing } from '@/test/engineFixtures'
+import { modelInMenu } from '@/test/modelMenu'
 import { act, render, screen, userEvent, waitFor, within } from '@/test/test-utils'
 import { AgentPanel } from './AgentPanel'
 
@@ -110,6 +111,7 @@ vi.mock('@/api/agent', async (importOriginal) => ({
   // The composer asks which model the turn will run on so it knows whether a
   // file may be attached, and the picker lists them.
   listModels: async () => models,
+  listModelCatalog: async () => [],
   getSettings: async () => ({
     data: { trading_enabled: tradingOn },
     defaults: { trading_enabled: false },
@@ -568,7 +570,18 @@ describe('AgentPanel setup gate', () => {
     expect(streams).toHaveLength(0)
   })
 
-  it("gives the Agent page's next step when the bot's engine cannot answer", async () => {
+  it.each<[string, Partial<EngineSnapshot>, string]>([
+    [
+      'changed since its test',
+      { enabled: true, changed_since_test: true },
+      'Claude Code changed since its safety test. Run Test again in Agent settings.',
+    ],
+    [
+      'is switched off',
+      { confinement: 'confined', switched_off: true },
+      'Claude Code is off. Run Test in Agent settings to use it in chats again.',
+    ],
+  ])("gives the Agent page's next step when the bot's engine %s", async (_why, state, said) => {
     configured = false
     defaultModelId = 5
     defaultIsEngine = true
@@ -579,14 +592,10 @@ describe('AgentPanel setup gate', () => {
         is_default: true,
       }),
     ]
-    engines = [claudeSnapshot({ enabled: true, changed_since_test: true })]
+    engines = [claudeSnapshot(state)]
     wrap(<AgentPanel getChartContext={() => context()} onChartCommand={vi.fn()} />)
 
-    expect(
-      await screen.findByText(
-        'Claude Code changed since its safety test. Run Test again in Agent settings.'
-      )
-    ).toBeVisible()
+    expect(await screen.findByText(said)).toBeVisible()
     expect(screen.getByRole('link', { name: /Configure the agent/ })).toHaveAttribute(
       'href',
       '/agent/config'
@@ -817,13 +826,9 @@ describe('AgentPanel model choice', () => {
     wrap(<AgentPanel getChartContext={() => context()} onChartCommand={vi.fn()} />)
 
     await userEvent.click(await screen.findByRole('button', { name: /gpt-4\.1/ }))
-    await screen.findByRole('menu')
-    const rail = screen.getByRole('group', { name: 'Providers' })
-    expect(
-      within(rail)
-        .getAllByRole('menuitemradio')
-        .map((entry) => entry.getAttribute('aria-label'))
-    ).toContain('Claude Code')
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^AI: / }))
+    const cloud = await screen.findByRole('group', { name: 'Cloud' })
+    expect(within(cloud).getByRole('menuitem', { name: /^Claude Code/ })).toBeInTheDocument()
   })
 
   it('runs the next turn on a model picked for a new chat', async () => {
@@ -831,8 +836,7 @@ describe('AgentPanel model choice', () => {
     wrap(<AgentPanel getChartContext={() => context()} onChartCommand={vi.fn()} />)
 
     await userEvent.click(await screen.findByRole('button', { name: /gpt-4\.1/ }))
-    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Anthropic' }))
-    await userEvent.click(await screen.findByRole('menuitemradio', { name: /claude-sonnet-5-5/ }))
+    await userEvent.click(await modelInMenu(/^Anthropic/, /claude-sonnet-5-5/))
     await userEvent.type(box(), 'read this chart{Enter}')
 
     await waitFor(() => expect(streams).toHaveLength(1))
@@ -872,7 +876,7 @@ describe('AgentPanel draws and edits the built-in bot', () => {
     expect(within(panel).queryByRole('button', { name: /^Delete/ })).toBeNull()
   })
 
-  it("runs on the built-in bot's own model until another is picked here", async () => {
+  it("follows the built-in bot's model, which the server reads, until another is picked here", async () => {
     models = [model(1, 'gpt-4.1', { is_default: true }), model(2, 'gpt-5.1')]
     builtin = builtinBot({ name: 'Ava', model_id: 2 })
     const user = userEvent.setup()
@@ -881,11 +885,12 @@ describe('AgentPanel draws and edits the built-in bot', () => {
     const picker = await screen.findByRole('button', { name: /gpt-5\.1/ })
     await user.type(box(), 'read this chart{Enter}')
     await waitFor(() => expect(streams).toHaveLength(1))
-    expect(streams[0].body.model_id).toBe(2)
+    expect(streams[0].body).not.toHaveProperty('model_id')
 
     await user.click(picker)
     expect(screen.getByRole('menuitemradio', { name: /Use Ava's model/ })).toBeChecked()
-    await user.click(screen.getByRole('menuitemradio', { name: /gpt-4\.1/ }))
+    await user.click(screen.getByRole('menuitem', { name: /^Model: / }))
+    await user.click(await screen.findByRole('menuitemradio', { name: /gpt-4\.1/ }))
     await user.type(box(), 'and now{Enter}')
     await waitFor(() => expect(streams).toHaveLength(2))
     expect(streams[1].body.model_id).toBe(1)
@@ -906,7 +911,7 @@ describe('AgentPanel draws and edits the built-in bot', () => {
     await screen.findByRole('button', { name: /Claude Code/ })
     await userEvent.type(box(), 'read this chart{Enter}')
     await waitFor(() => expect(streams).toHaveLength(1))
-    expect(streams[0].body.model_id).toBe(5)
+    expect(streams[0].body).not.toHaveProperty('model_id')
     expect(streams[0].body.surface).toBe('chart')
   })
 })

@@ -105,7 +105,12 @@ export function pinRefusal(
 }
 
 /** The engines the chat route lets answer in this release; the others' chats come later. */
-export const CHAT_ENGINES: ReadonlySet<EngineKind> = new Set<EngineKind>(['claude_code', 'codex'])
+export const CHAT_ENGINES: ReadonlySet<EngineKind> = new Set<EngineKind>([
+  'claude_code',
+  'codex',
+  'opencode',
+  'antigravity',
+])
 
 /**
  * Each engine as the listing last saw it; null until it answers, so no row is
@@ -184,10 +189,20 @@ export function retestingSentence(title: string): string {
   return `${title} was updated and is being safety-tested again. Try again in a minute.`
 }
 
+/** The chat route's sentence while an engine that has not passed is in its safety test. */
+export function checkingSentence(title: string): string {
+  return `OpenAlgo is running ${title}'s safety check. Try again in a minute.`
+}
+
+/** The chat route's sentence for an engine that was switched off. */
+export function offSentence(title: string): string {
+  return `${title} is off. Run Test in Agent settings to use it in chats again.`
+}
+
 /**
  * Why the chat route would refuse a turn on an engine row now, in its own
  * sentence: its chats come later, it is kept off after using its own tools, it
- * is switched off or has not passed its safety test, or its program is not
+ * has not passed its safety test or is switched off, or its program is not
  * checked, not available, not installed, outdated or signed out, or changed
  * since its test, which OpenAlgo may be testing again.
  *
@@ -202,16 +217,21 @@ export function turnRefusal(
   const kind = engineKindOf(model)
   const engine = kind === null ? undefined : readiness.engines.get(kind)
   if (!engine) {
-    return `${model.display_name} does not name an engine OpenAlgo knows. Remove it from the model list and add the engine again from Agent settings.`
+    return `${model.display_name} does not name an engine OpenAlgo knows. Remove it from the model list, then pick the engine again in a chat's model menu.`
   }
   const { title } = engine
   if (!CHAT_ENGINES.has(engine.kind)) return laterUpdateSentence(title)
   if (engine.confinement === 'cannot_confine') {
-    return `${title} used one of its own tools, so OpenAlgo keeps it switched off for chats.`
+    return `${title} used one of its own tools, so it answers no chat until it passes the safety test.`
   }
-  if (!engine.enabled) {
-    return `${title} is switched off for chats. Turn it on in Agent settings.`
+  if (
+    engine.confinement === 'untested' &&
+    !engine.changed_since_test &&
+    (engine.testing || engine.test_waiting)
+  ) {
+    return checkingSentence(title)
   }
+  if (engine.switched_off) return offSentence(title)
   if (engine.changed_since_test) {
     return (
       programRefusal(engine) ??

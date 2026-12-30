@@ -29,6 +29,7 @@ from agent_engines_harness import (
     calls,
     decline_when_asked,
     drawing_toolkit,
+    finished_lines,
     isolate,
     refusing_toolkit,
     scratch_agent_db,
@@ -351,10 +352,7 @@ def play(turn: TurnRequest, hooks: TurnHooks | None = None):
 
 
 def rpc(home: Path) -> list[dict]:
-    path = home / ".oa-fake" / "codex-rpc.jsonl"
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+    return finished_lines(home / ".oa-fake" / "codex-rpc.jsonl")
 
 
 def methods(home: Path) -> list[str]:
@@ -362,8 +360,7 @@ def methods(home: Path) -> list[str]:
 
 
 def answers(home: Path) -> list[dict]:
-    path = home / ".oa-fake" / "codex-answers.jsonl"
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+    return finished_lines(home / ".oa-fake" / "codex-answers.jsonl")
 
 
 def starts(home: Path) -> list[list[str]]:
@@ -790,6 +787,17 @@ class TestLiveStatus:
 
 
 class TestBridge:
+    def test_a_bare_bridge_token_codex_prints_is_logged_hidden(self, engines, mounted, tmp_path):
+        token = mounted.mcp_server["env"][bridge_host.TOKEN_ENV]
+        set_knobs(engines.home, "codex", stderr_first=[f"mcp server oa env {token}\n"])
+
+        frames, _ = play(request(bridge=mounted))
+
+        assert text(frames) == ANSWER
+        logged = b"".join(path.read_bytes() for path in (tmp_path / "log" / "engines").iterdir())
+        assert b"mcp server oa env [hidden]" in logged
+        assert token.encode() not in logged
+
     def test_a_bridge_call_is_tool_start_then_tool_end(self, engines, mounted):
         set_knobs(
             engines.home, "codex", turn="bridge-call", args={"symbol": "INFY", "exchange": "NSE"}

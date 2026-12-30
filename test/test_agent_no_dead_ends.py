@@ -1,4 +1,4 @@
-"""No dead ends on any kind of model, the /trading Assistant panel included.
+"""No dead ends on any kind of model, the /charts Assistant panel included.
 
 A model that calls a tool before it has the tool's schema gets the schema back
 and a neutral step, never a red one; the option chain and Greeks, the payoff,
@@ -65,7 +65,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "fixtures", "engines"
 from mcp_stdio_client import StdioMcpClient  # noqa: E402
 
 USER = "no-dead-ends-trader"
-#: The /trading Assistant panel runs the default agent on the chart surface.
+#: The /charts Assistant panel runs the default agent on the chart surface.
 MODEL_KINDS = ("api", "claude_code", "codex", "trading_panel")
 LEGS = [
     {"symbol": "NIFTY28NOV2524500CE", "side": "SELL"},
@@ -137,10 +137,18 @@ RUNS_BARE = {
     "get_positions": "reads every open position, with its card",
     "get_holdings": "reads every holding, with its card",
     "get_orderbook": "reads the day's order book, with its card",
+    "usage_report": "reads this week's agent usage, read-only",
 }
 #: Of those, the ones an engine is offered: the chart tools stay on the chart.
 RUNS_BARE_ON_ENGINES = frozenset(
-    {"list_indicators", "get_funds", "get_positions", "get_holdings", "get_orderbook"}
+    {
+        "list_indicators",
+        "get_funds",
+        "get_positions",
+        "get_holdings",
+        "get_orderbook",
+        "usage_report",
+    }
 )
 
 
@@ -713,6 +721,29 @@ class TestFirstCall:
         )
         assert bare == []
 
+    @pytest.mark.parametrize("surface", [SURFACE_CHAT, SURFACE_CHART])
+    def test_claude_code_is_told_to_draw_by_the_names_in_its_tool_list(
+        self, chat: int, surface: str
+    ) -> None:
+        """A bare render_ui in the prompt was called bare, refused, and the chart dropped."""
+        from services.agent.engines import chat as engine_chat
+
+        tools = engine_chat.open_tools(_context(chat, surface), CLAUDE_SPEC)
+        try:
+            prompt = engine_chat.system_prompt(tools=tools)
+            listed = set(tools.bridge.allowed_tools)
+        finally:
+            tools.bridge.close()
+
+        for tool in ("render_ui", "show_data"):
+            assert f"{tools.tool_prefix}{tool}" in listed
+            assert f"{tools.tool_prefix}{tool}" in prompt, tool
+            bare = [
+                prompt[max(0, at.start() - 60) : at.end()]
+                for at in re.finditer(rf"(?<!\w){tool}(?!\w)", prompt)
+            ]
+            assert bare == [], tool
+
     def test_a_skill_page_names_the_next_call_as_the_model_calls_it(
         self, chat: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -909,7 +940,7 @@ class TestSwitchOff:
 
         assert not ORDER_TOOLS & asked.offered
         assert '"Let the agent place orders" [trading] in Agent settings, Trading' in asked.prompt
-        assert "never turn one on or say it was done." in asked.prompt
+        assert "and offer the closest thing; never turn one on or say it was done." in asked.prompt
         assert "cannot be done here" not in asked.prompt
         assert asked.card is not None
         assert asked.card["kind"] == switches.SETTING_CARD
@@ -1009,6 +1040,29 @@ class TestSwitchOff:
 
         assert switches.chat_app_line(spec) is None
 
+    @pytest.mark.parametrize("surface", [SURFACE_CHAT, SURFACE_CHART])
+    def test_a_chat_s_own_level_card_opens_that_chat_on_the_agent_page(
+        self, chat: int, surface: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("HOST_SERVER", "https://algo.example.com")
+        off = frozenset({switches.Switch.CHAT_COMMAND_LEVEL.value})
+        context = replace(_context(chat, surface), switches_off=off)
+        functions = {name: f for kit in api_toolkits(context) for name, f in kit.functions.items()}
+
+        outcome = bridge_tools.run_function(
+            bridge_tools.prepare(functions[switches.SETTING_TOOL]),
+            {"switch": switches.Switch.CHAT_COMMAND_LEVEL.value},
+        )
+        sink = context.extras[viz_sink.SINK_KEY]
+        frames = viz_sink.frame_hook(sink)(switches.SETTING_TOOL, outcome.text)
+        spec = next(frame.to_dict() for frame in frames)["spec"]
+
+        assert spec["path"] == f"/agent/c/{chat}"
+        assert switches.chat_app_line(spec) == (
+            'Running commands in a container below Full access is off. Turn on "Full access" '
+            f"in this chat on the Agent page: https://algo.example.com/agent/c/{chat}"
+        )
+
     def test_a_chat_app_turn_with_trading_off_names_the_apps_switch(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1063,6 +1117,7 @@ class TestTheToolFactoryKeepsTheTurn:
             skill_toolkits=frozenset({"market"}),
             skills_off=(("flow-builder", "Flow"),),
             commands=CommandGrant(level="ask", folder="/work", bot_id=7, bot_name="Desk"),
+            approval_level="full",
         )
         carried = [field.name for field in fields(ToolContext) if field.name != "session_state"]
         unset = ToolContext(api_key="unset")
@@ -1092,8 +1147,8 @@ class TestTheToolFactoryKeepsTheTurn:
 class TestNeverHandBack:
     RULE = (
         "Never ask the trader to run a script, open a terminal or install anything: use a tool "
-        "(live card, routine, connector, chart), or say what is missing and offer the closest "
-        "thing."
+        "(live card, routine, connector, chart); if none can, say what is missing and offer the "
+        "closest thing."
     )
 
     def test_the_rule_is_in_every_api_surface_and_the_engine_prompt(self, chat: int) -> None:
