@@ -29,7 +29,7 @@ export function PublicHeader({ page }: { page: PublicPage }) {
           >
             <img src="/logo.png" alt="AlgoAasan" className="size-6" />
             <span className="hidden text-lg leading-7 font-semibold tracking-[-0.02em] font-stretch-[112.5%] sm:inline">
-              OpenAlgo
+              AlgoAasan
             </span>
           </Link>
 
